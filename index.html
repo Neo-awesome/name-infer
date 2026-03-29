@@ -1,0 +1,977 @@
+<!DOCTYPE html><html lang="en"> <head> <meta charset="UTF-8"> <meta name="viewport" content="width=device-width, initial-scale=1.0"> <title>Who Is This? — Personality Classifier</title> <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=DM+Mono:wght@300;400;500&family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet"> <style>
+/* ── THEMES ── */
+:root, [data-theme="obsidian"] {
+  --bg: #0f0e0c; --bg2: #181612; --surface: #201e1a; --border: #2e2b25;
+  --accent: #c0392b; --gold: #c9963a; --green: #2e7d52;
+  --muted: #6b6458; --text: #e8e0d0; --text2: #a09080;
+}
+[data-theme="parchment"] {
+  --bg: #f5f0e8; --bg2: #ede7d4; --surface: #faf7f0;
+  --border: #d8ceba; --accent: #c0392b; --gold: #9a6e1a;
+  --green: #2e6e44; --muted: #8a7d6a; --text: #1a1209; --text2: #5a4e3e;
+}
+[data-theme="slate"] {
+  --bg: #1a2030; --bg2: #212840; --surface: #2a3350;
+  --border: #3a4468; --accent: #e05a78; --gold: #f0b840;
+  --green: #38b878; --muted: #6878a8; --text: #dce4f8; --text2: #8898c8;
+}
+[data-theme="forest"] {
+  --bg: #0e1a14; --bg2: #152010; --surface: #1e2e1a;
+  --border: #2a4020; --accent: #e08040; --gold: #c8a830;
+  --green: #50c870; --muted: #507848; --text: #d8ecd0; --text2: #88b878;
+}
+[data-theme="rose"] {
+  --bg: #1e1018; --bg2: #261420; --surface: #301828;
+  --border: #4a2838; --accent: #e06080; --gold: #e8a060;
+  --green: #60c890; --muted: #886878; --text: #f0dce8; --text2: #c098a8;
+}
+
+/* ── PALETTE PICKER ── */
+.palette-picker { display: flex; align-items: center; gap: 10px; }
+.palette-picker-label { font-size: 14px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.palette-swatches { display: flex; gap: 7px; }
+.swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; transition: transform 0.2s, border-color 0.2s; flex-shrink: 0; }
+.swatch:hover { transform: scale(1.25); }
+.swatch.active { border-color: var(--text); transform: scale(1.2); }
+.swatch[data-p="obsidian"]  { background: #c9963a; box-shadow: 0 0 0 1px #2e2b25; }
+.swatch[data-p="parchment"] { background: #9a6e1a; box-shadow: 0 0 0 1px #d8ceba; }
+.swatch[data-p="slate"]     { background: #f0b840; box-shadow: 0 0 0 1px #3a4468; }
+.swatch[data-p="forest"]    { background: #50c870; box-shadow: 0 0 0 1px #2a4020; }
+.swatch[data-p="rose"]      { background: #e06080; box-shadow: 0 0 0 1px #4a2838; }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: 'DM Mono', monospace; font-size: 16px;
+  min-height: 100vh; overflow-x: hidden;
+}
+body.zh .q-text, body.zh .conf-name, body.zh .opt-text { font-family: 'Noto Serif SC', serif; }
+body::before {
+  content: ''; position: fixed; inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events: none; z-index: 0; opacity: 0.7;
+}
+.page { position: relative; z-index: 1; }
+
+/* ── LOADING ── */
+#loadingScreen { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; gap: 24px; }
+.loading-label { font-size: 16px; letter-spacing: 0.25em; text-transform: uppercase; color: var(--muted); animation: pulse 1.5s ease-in-out infinite; }
+.loading-dots { display: flex; gap: 10px; }
+.loading-dots span { width: 10px; height: 10px; background: var(--gold); border-radius: 50%; animation: dotBounce 1.2s ease-in-out infinite; }
+.loading-dots span:nth-child(2) { animation-delay: 0.2s; }
+.loading-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+/* ── ERROR ── */
+#errorScreen { display: none; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; gap: 16px; padding: 48px; text-align: center; }
+.error-tag { font-size: 13px; letter-spacing: 0.3em; color: var(--accent); }
+.error-msg { font-family: 'Playfair Display', serif; font-size: 1.6rem; color: var(--text); line-height: 1.5; }
+.error-hint { font-size: 15px; color: var(--muted); line-height: 1.8; max-width: 480px; }
+
+/* ── APP ── */
+#app { display: none; flex-direction: column; min-height: 100vh; }
+
+/* ── HEADER ── */
+.app-header { border-bottom: 1px solid var(--border); padding: 18px 40px; display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+.header-title .tag { font-size: 13px; letter-spacing: 0.28em; text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
+.header-title h1 { font-family: 'Playfair Display', serif; font-size: clamp(1.5rem, 2.5vw, 2.2rem); font-weight: 400; color: var(--text); }
+.header-title h1 em { font-style: italic; color: var(--gold); }
+.header-right { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.pupil-count { font-size: 14px; letter-spacing: 0.12em; color: var(--muted); text-transform: uppercase; }
+.pupil-count strong { color: var(--gold); font-weight: 400; }
+.lang-toggle { display: flex; border: 1px solid var(--border); overflow: hidden; }
+.lang-btn { background: transparent; border: none; font-family: 'DM Mono', monospace; font-size: 14px; letter-spacing: 0.12em; padding: 8px 16px; cursor: pointer; color: var(--muted); transition: all 0.2s; }
+.lang-btn.active { background: var(--gold); color: var(--bg); }
+.lang-btn:hover:not(.active) { color: var(--text); }
+.btn-restart { font-family: 'DM Mono', monospace; font-size: 14px; letter-spacing: 0.18em; text-transform: uppercase; padding: 9px 20px; border: 1px solid var(--border); background: transparent; color: var(--text2); cursor: pointer; transition: all 0.2s; }
+.btn-restart:hover { border-color: var(--gold); color: var(--gold); }
+
+/* ── BODY ── */
+.app-body { display: flex; flex-direction: column; flex: 1; }
+
+/* ── INFERENCE PANEL ── */
+.inference-panel {
+  position: sticky; top: 0; z-index: 50;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  padding: 20px 40px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  align-items: start;
+  transition: padding 0.35s ease, gap 0.35s ease;
+}
+@media (max-width: 860px) {
+  .inference-panel { grid-template-columns: 1fr; padding: 16px 20px; gap: 16px; }
+}
+
+/* ── COLLAPSED STATE ── */
+.inference-panel.collapsed {
+  padding: 0 48px;
+  gap: 0;
+}
+.inference-panel.collapsed .identity-card,
+.inference-panel.collapsed .inference-right {
+  display: none;
+}
+.inference-panel.collapsed .panel-label-right {
+  margin-bottom: 0;
+  padding: 12px 0;
+}
+@media (max-width: 860px) {
+  .inference-panel.collapsed { padding: 0 24px; }
+}
+
+/* ── PANEL HEADER ROW ── */
+.panel-label-right {
+  font-size: 14px; letter-spacing: 0.28em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 24px;
+  display: flex; align-items: center; gap: 12px;
+  grid-column: 1 / -1;
+  transition: margin-bottom 0.35s ease, padding 0.35s ease;
+}
+.panel-label-right::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+/* ── COMPACT SUMMARY (visible only when collapsed) ── */
+.inf-summary {
+  display: none;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+}
+.inference-panel.collapsed .inf-summary {
+  display: flex;
+}
+.inf-summary-name {
+  font-family: 'Playfair Display', serif;
+  font-size: 1.05rem;
+  color: var(--gold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+}
+.inf-summary-sep { color: var(--border); font-size: 18px; line-height: 1; }
+.inf-summary-pct { font-size: 0.95rem; color: var(--text2); white-space: nowrap; }
+.inf-summary-answered { font-size: 12px; letter-spacing: 0.1em; color: var(--muted); white-space: nowrap; }
+.inf-summary-dots { display: flex; gap: 4px; align-items: center; }
+.inf-summary-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); transition: background 0.3s; flex-shrink: 0; }
+.inf-summary-dot.answered { background: var(--gold); }
+
+/* ── TOGGLE BUTTON ── */
+.panel-toggle-btn {
+  flex-shrink: 0;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: border-color 0.2s, color 0.2s;
+  white-space: nowrap;
+  margin-left: 4px;
+}
+.panel-toggle-btn:hover { border-color: var(--gold); color: var(--gold); }
+
+/* ── AUTO-COLLAPSE NUDGE ── */
+.collapse-nudge {
+  display: none;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 48px;
+  background: rgba(201,150,58,0.10);
+  border-bottom: 1px solid rgba(201,150,58,0.25);
+  border-left: 3px solid var(--gold);
+  font-size: 13px;
+  color: var(--text2);
+  letter-spacing: 0.04em;
+  animation: nudgeSlideIn 0.4s cubic-bezier(0.4,0,0.2,1) forwards;
+}
+@keyframes nudgeSlideIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.collapse-nudge.visible { display: flex; }
+.nudge-icon { font-size: 16px; flex-shrink: 0; opacity: 0.8; }
+.nudge-text-block { flex: 1; }
+.nudge-title {
+  font-size: 13px; color: var(--gold); letter-spacing: 0.12em;
+  text-transform: uppercase; margin-bottom: 2px;
+}
+.nudge-sub { font-size: 12px; color: var(--muted); letter-spacing: 0.04em; }
+.nudge-btn {
+  background: var(--gold); border: none;
+  color: var(--bg); font-family: 'DM Mono', monospace;
+  font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase;
+  padding: 9px 20px; cursor: pointer; transition: all 0.2s;
+  white-space: nowrap; flex-shrink: 0;
+}
+.nudge-btn:hover { opacity: 0.85; }
+.nudge-dismiss {
+  background: transparent; border: 1px solid var(--border);
+  color: var(--muted); font-size: 14px; cursor: pointer;
+  padding: 6px 10px; line-height: 1; transition: all 0.2s;
+  flex-shrink: 0;
+}
+.nudge-dismiss:hover { border-color: var(--muted); color: var(--text); }
+@media (max-width: 860px) {
+  .collapse-nudge { padding: 14px 24px; gap: 12px; }
+  .nudge-sub { display: none; }
+}
+
+/* ── IDENTITY CARD ── */
+.identity-card {
+  border: 1px solid var(--border); background: var(--surface);
+  padding: 18px 24px; text-align: center; position: relative; overflow: hidden;
+}
+.identity-card::after {
+  content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 3px;
+  background: linear-gradient(90deg, var(--accent), var(--gold), var(--green));
+  transform-origin: left; transform: scaleX(0);
+  transition: transform 0.6s cubic-bezier(0.4,0,0.2,1);
+}
+.id-sublabel { font-size: 13px; letter-spacing: 0.3em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+.id-name { font-family: 'Playfair Display', serif; font-size: clamp(1.4rem, 2.5vw, 2rem); line-height: 1.1; margin-bottom: 6px; color: var(--text); transition: filter 0.7s ease, opacity 0.7s ease, color 0.5s ease; letter-spacing: -0.01em; }
+.id-name.clear { color: var(--gold); }
+.id-pct { font-size: clamp(2rem, 3.5vw, 2.8rem); font-weight: 300; letter-spacing: -0.05em; line-height: 1; margin-bottom: 2px; color: var(--gold); transition: color 0.4s; font-variant-numeric: tabular-nums; }
+.id-pct.locked { color: var(--green); }
+.id-pct-label { font-size: 13px; letter-spacing: 0.28em; text-transform: uppercase; color: var(--muted); margin-bottom: 0; }
+/* Section breakdown: hidden until 5+ answers, then fades in */
+.section-breakdown { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; opacity: 0; max-height: 0; overflow: hidden; transition: opacity 0.5s ease, max-height 0.5s ease; }
+.section-breakdown.visible { opacity: 1; max-height: 200px; }
+.sec-row { display: flex; align-items: center; gap: 10px; }
+.sec-name { font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); width: 90px; flex-shrink: 0; }
+.sec-track { flex: 1; height: 3px; background: var(--border); overflow: hidden; }
+.sec-fill { height: 100%; background: var(--gold); width: 0%; transition: width 0.5s cubic-bezier(0.4,0,0.2,1); opacity: 0.7; }
+.sec-pct { font-size: 13px; color: var(--muted); width: 36px; text-align: right; flex-shrink: 0; }
+
+/* ── RIGHT COLUMN ── */
+.inference-right { display: flex; flex-direction: column; }
+.answered-counter { font-size: 15px; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 12px; }
+.answered-counter strong { color: var(--text); font-weight: 400; }
+.prob-label { font-size: 13px; letter-spacing: 0.28em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; display: flex; align-items: center; gap: 10px; }
+.prob-label::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.prob-list { display: flex; flex-direction: column; gap: 8px; }
+.prob-row { display: flex; align-items: center; gap: 10px; padding: 1px 0; transition: opacity 0.3s; }
+.prob-row.dimmed { opacity: 0.22; }
+.prob-name { font-size: 15px; color: var(--text2); width: 140px; flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 0.3s; }
+.prob-row.top-1 .prob-name { color: var(--gold); }
+.prob-row.top-2 .prob-name { color: var(--text); }
+.prob-track { flex: 1; height: 4px; background: var(--border); overflow: hidden; }
+.prob-fill { height: 100%; background: var(--muted); width: 0%; transition: width 0.5s cubic-bezier(0.4,0,0.2,1), background 0.4s; }
+.prob-row.top-1 .prob-fill { background: var(--gold); }
+.prob-row.top-2 .prob-fill { background: var(--text2); }
+.prob-pct { font-size: 15px; color: var(--muted); width: 40px; text-align: right; flex-shrink: 0; font-variant-numeric: tabular-nums; transition: color 0.3s; }
+.prob-row.top-1 .prob-pct { color: var(--gold); }
+.status-hint { font-size: 15px; letter-spacing: 0.04em; color: var(--muted); padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--border); line-height: 1.7; white-space: pre-line; }
+.status-hint.confirmed {
+  font-family: 'Playfair Display', serif;
+  font-size: 1.15rem;
+  letter-spacing: 0.02em;
+  color: var(--green);
+  animation: confirmedReveal 1.2s cubic-bezier(0.4,0,0.2,1) forwards;
+}
+@keyframes confirmedReveal {
+  0%   { opacity: 0; transform: translateY(6px) scale(0.97); letter-spacing: 0.18em; }
+  40%  { opacity: 1; transform: translateY(0)   scale(1.03); }
+  70%  { transform: scale(1); letter-spacing: 0.06em; }
+  100% { opacity: 1; transform: scale(1);        letter-spacing: 0.02em; }
+}
+
+/* ── QUESTIONS PANEL ── */
+.questions-panel { padding: 40px 48px; overflow-y: auto; }
+.panel-label { font-size: 14px; letter-spacing: 0.28em; text-transform: uppercase; color: var(--muted); margin-bottom: 28px; display: flex; align-items: center; gap: 12px; }
+.panel-label::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.q-progress { display: flex; gap: 7px; margin-bottom: 32px; flex-wrap: wrap; }
+.q-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--border); transition: background 0.3s; }
+.q-dot.answered { background: var(--gold); }
+.section-div { display: flex; align-items: center; gap: 14px; margin: 40px 0 24px; }
+.section-div span { font-size: 13px; letter-spacing: 0.28em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.section-div::before, .section-div::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+#questionsContainer { display: flex; flex-direction: column; gap: 14px; max-width: 860px; margin: 0 auto; }
+#questionsContainer .section-div { width: 100%; }
+@media (max-width: 860px) { .questions-panel { padding: 24px; } }
+.question-card { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--border); padding: 28px 32px; opacity: 0; transform: translateY(10px); animation: fadeSlideUp 0.4s ease forwards; transition: border-left-color 0.3s; }
+.question-card.answered { border-left-color: var(--gold); }
+.q-meta { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; }
+.q-num { font-size: 14px; letter-spacing: 0.2em; color: var(--accent); font-weight: 500; min-width: 40px; }
+.q-cat { font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); background: var(--bg2); padding: 3px 10px; }
+.q-text { font-family: 'Playfair Display', serif; font-size: 1.3rem; line-height: 1.55; color: var(--text); margin-bottom: 18px; }
+.q-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 600px) { .q-options { grid-template-columns: 1fr; } }
+.opt-radio { display: none; }
+.opt-label { display: flex; align-items: flex-start; gap: 12px; padding: 13px 16px; border: 1px solid var(--border); background: var(--bg2); cursor: pointer; transition: all 0.18s; position: relative; overflow: hidden; }
+.opt-label::before { content: ''; position: absolute; inset: 0; background: var(--gold); transform: scaleX(0); transform-origin: left; transition: transform 0.2s ease; opacity: 0.06; z-index: 0; }
+.opt-label:hover { border-color: var(--gold); }
+.opt-label:hover::before { transform: scaleX(1); }
+.opt-radio:checked + .opt-label { border-color: var(--gold); background: rgba(201,150,58,0.07); }
+.opt-radio:checked + .opt-label::before { transform: scaleX(1); opacity: 0.1; }
+.opt-radio:checked + .opt-label .opt-key { background: var(--gold); color: var(--bg); border-color: var(--gold); }
+.opt-key { font-size: 14px; font-weight: 500; letter-spacing: 0.08em; min-width: 28px; height: 28px; border: 1px solid var(--muted); display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: all 0.18s; position: relative; z-index: 1; margin-top: 1px; }
+.opt-text { font-size: 15px; line-height: 1.55; color: var(--text2); position: relative; z-index: 1; }
+
+/* ── KEYFRAMES ── */
+@keyframes fadeSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pulse { 0%,100%{opacity:.5} 50%{opacity:1} }
+@keyframes dotBounce { 0%,80%,100%{transform:scale(.6);opacity:.4} 40%{transform:scale(1);opacity:1} }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- LOADING -->
+  <div id="loadingScreen">
+    <div class="loading-label" id="loadingLabel">Loading pupil data…</div>
+    <div class="loading-dots"><span></span><span></span><span></span></div>
+  </div>
+
+  <!-- ERROR -->
+  <div id="errorScreen">
+    <div class="error-tag">Connection Error</div>
+    <div class="error-msg" id="errorMsg">Could not load pupil data.</div>
+    <div class="error-hint" id="errorHint">Make sure your Apps Script endpoint is deployed and SHEET_ENDPOINT is set correctly in this file.</div>
+  </div>
+
+  <!-- APP -->
+  <div id="app">
+
+    <!-- HEADER -->
+    <div class="app-header">
+      <div class="header-title">
+        <div class="tag" id="hTag">Personality Classifier</div>
+        <h1 id="hTitle">Who is <em>this?</em></h1>
+      </div>
+      <div class="header-right">
+        <div class="pupil-count" id="pupilCountLabel"></div>
+        <div class="palette-picker">
+          <span class="palette-picker-label" id="paletteLabel">Theme</span>
+          <div class="palette-swatches">
+            <div class="swatch active" data-p="obsidian"  onclick="setPalette('obsidian')"  title="Obsidian"></div>
+            <div class="swatch"        data-p="parchment" onclick="setPalette('parchment')" title="Parchment"></div>
+            <div class="swatch"        data-p="slate"     onclick="setPalette('slate')"     title="Slate"></div>
+            <div class="swatch"        data-p="forest"    onclick="setPalette('forest')"    title="Forest"></div>
+            <div class="swatch"        data-p="rose"      onclick="setPalette('rose')"      title="Rose"></div>
+          </div>
+        </div>
+        <div class="lang-toggle">
+          <button class="lang-btn active" id="btnEN" onclick="setLang('en')">EN</button>
+          <button class="lang-btn"        id="btnZH" onclick="setLang('zh')">中文</button>
+        </div>
+        <button class="btn-restart" id="btnRestart" onclick="restartGame()">↺ Restart</button>
+      </div>
+    </div>
+
+    <!-- BODY -->
+    <div class="app-body">
+
+      <!-- AUTO-COLLAPSE NUDGE (appears after threshold) -->
+      <div class="collapse-nudge" id="collapseNudge">
+        <span class="nudge-icon">↑</span>
+        <div class="nudge-text-block">
+          <div class="nudge-title">AI pattern emerging</div>
+          <div class="nudge-sub" id="nudgeText">The classifier is already forming a picture — collapse the panel for more question space.</div>
+        </div>
+        <button class="nudge-btn" onclick="collapseAndDismissNudge()">Collapse panel</button>
+        <button class="nudge-dismiss" onclick="dismissNudge()" title="Dismiss">×</button>
+      </div>
+
+      <!-- TOP: INFERENCE -->
+      <div class="inference-panel" id="inferencePanel">
+
+        <!-- Full-width header row: label + compact summary + toggle button -->
+        <div class="panel-label-right" id="panelInfLabel">
+          Live inference
+          <!-- Compact summary — only visible when collapsed -->
+          <div class="inf-summary" id="infSummary">
+            <span class="inf-summary-name" id="infSumName">—</span>
+            <span class="inf-summary-sep">·</span>
+            <span class="inf-summary-pct"  id="infSumPct">0%</span>
+            <span class="inf-summary-sep">·</span>
+            <span class="inf-summary-answered" id="infSumAnswered">0 / 30</span>
+            <span class="inf-summary-sep">·</span>
+            <div class="inf-summary-dots" id="infSumDots"></div>
+          </div>
+          <button class="panel-toggle-btn" id="panelToggleBtn" onclick="toggleInferencePanel()">▲ Collapse</button>
+        </div>
+
+        <!-- Left col: identity card -->
+        <div class="identity-card" id="identityCard">
+          <div class="id-sublabel"  id="idSublabel">Most probable match</div>
+          <div class="id-name"      id="idName">—</div>
+          <div class="id-pct"       id="idPct">0%</div>
+          <div class="id-pct-label" id="idPctLabel">confidence</div>
+          <div class="section-breakdown" id="sectionBreakdown"></div>
+        </div>
+
+        <!-- Right col: candidates + status -->
+        <div class="inference-right">
+          <div class="answered-counter">
+            <strong id="answeredNum">0</strong><span id="answeredOf"> / 30 answered</span>
+          </div>
+          <div class="prob-label" id="probLabel">Top candidates</div>
+          <div class="prob-list"  id="probList"></div>
+          <div class="status-hint" id="statusHint"></div>
+        </div>
+      </div>
+
+      <!-- BOTTOM: QUESTIONS -->
+      <div class="questions-panel">
+        <div class="panel-label" id="panelQLabel">Answer the questions</div>
+        <div class="q-progress" id="qProgress"></div>
+        <div id="questionsContainer"></div>
+      </div>
+
+    </div>
+  </div>
+</div><!-- /.page -->
+
+<script>
+// ══════════════════════════════════════════
+// CONFIG
+// ══════════════════════════════════════════
+const SHEET_ENDPOINT = 'https://script.google.com/macros/s/AKfycbzZ63s3kYcAgT5OgzaHCRjvKQ03lWmkak6xUjCRTxUNPXXQe9zFExXcxU6nJql8Awvc/exec';
+
+// Reveal conditions (ALL three must be true simultaneously)
+const REVEAL_MIN_ANSWERED   = 15;
+const REVEAL_MIN_CONFIDENCE = 0.82;
+const REVEAL_MIN_GAP        = 0.12;
+
+// Auto-collapse nudge: shown once when these are met
+// Fire early — by Q3 the panel has already demonstrated the AI working;
+// no need to let viewport frustration build further.
+const NUDGE_MIN_ANSWERED    = 3;
+const NUDGE_MIN_GAP         = 0.05;  // any visible signal the classifier is active
+
+// ══════════════════════════════════════════
+// UI STRINGS
+// ══════════════════════════════════════════
+const ui = {
+  en: {
+    loading:'Loading pupil data…',
+    restart:'↺ Restart',
+    paletteLabel:'Theme',
+    pupils:'pupils loaded',
+    hTag:'Personality Classifier',
+    hTitle:'Who is <em>this?</em>',
+    panelQ:'Answer the questions',
+    panelInf:'Live inference',
+    idSublabel:'Most probable match',
+    idPctLabel:'confidence',
+    answeredOf:' / 30 answered',
+    probLabel:'Top candidates',
+    statusStart:'Answer questions below.\nThe classifier updates after every choice.',
+    statusNeedMore:'Keep going — {n} more questions needed.',
+    statusAmbiguous:'Two pupils look very similar — answer more to separate them.',
+    statusClose:'Getting close! Confidence is almost high enough.',
+    statusLocked:'Identity confirmed.',
+    errorMsg:'Could not load pupil data.',
+    errorHint:'Make sure your Apps Script endpoint is deployed and SHEET_ENDPOINT is set correctly.',
+    nudgeText:'Pattern emerging — collapse the panel to focus on answering?',
+    collapseBtn:'Collapse panel',
+    panelCollapsed:'▼ Expand',
+    panelExpanded:'▲ Collapse',
+    sectionLabels:{Colour:'Colour',Habits:'Habits',Personality:'Personality',Scenario:'Scenario',Senses:'Senses',Imagination:'Imagination'},
+  },
+  zh: {
+    loading:'正在加载学生数据……',
+    restart:'↺ 重新开始',
+    paletteLabel:'主题',
+    pupils:'名学生已加载',
+    hTag:'个性分类器',
+    hTitle:'这个人是 <em>谁？</em>',
+    panelQ:'请回答以下问题',
+    panelInf:'实时推断',
+    idSublabel:'最可能的匹配',
+    idPctLabel:'置信度',
+    answeredOf:' / 30 已作答',
+    probLabel:'候选名单',
+    statusStart:'请在下方作答。\n每次选择后分类器将实时更新。',
+    statusNeedMore:'继续作答——还需再回答 {n} 题。',
+    statusAmbiguous:'有两位学生非常相似——请继续作答以区分他们。',
+    statusClose:'快了！置信度即将达到阈值。',
+    statusLocked:'身份已确认。',
+    errorMsg:'无法加载学生数据。',
+    errorHint:'请确认 Apps Script 已部署，且 SHEET_ENDPOINT 已正确填写。',
+    nudgeText:'模式正在形成——收起面板，专注于作答？',
+    collapseBtn:'收起面板',
+    panelCollapsed:'▼ 展开',
+    panelExpanded:'▲ 收起',
+    sectionLabels:{Colour:'色彩',Habits:'习惯',Personality:'性格',Scenario:'情景',Senses:'感官',Imagination:'想象与价值'},
+  }
+};
+
+// ══════════════════════════════════════════
+// 30 QUESTIONS
+// ══════════════════════════════════════════
+const questions = [
+  {sec:'Colour',q:{en:'You walk into a room and get to choose its wall colour. Which do you pick?',zh:'走进一个房间，你可以选择墙壁的颜色，你会选哪种？'},opts:{en:['A deep, moody navy or forest green','Warm terracotta or golden yellow','Crisp, clean white or pale grey','A bold, unexpected colour — like mustard or coral'],zh:['深沉的藏蓝色或森林绿','温暖的赤陶色或金黄色','清爽的白色或浅灰色','大胆而出人意料的颜色——如芥末黄或珊瑚红']}},
+  {sec:'Colour',q:{en:'Which colour palette feels most "you"?',zh:'哪种色调最能代表你？'},opts:{en:['Earthy neutrals — beige, brown, rust','Jewel tones — emerald, sapphire, burgundy','Pastels — blush, mint, lavender','Monochrome — all black, all white, or pure grey'],zh:['大地色系——米色、棕色、锈红','宝石色系——祖母绿、宝蓝、酒红','粉彩色系——玫瑰粉、薄荷绿、薰衣草紫','单色系——全黑、全白或纯灰']}},
+  {sec:'Colour',q:{en:'Which type of art would you most want on your wall?',zh:'你最希望墙上挂哪种艺术作品？'},opts:{en:['Abstract expressionism — bold splashes of colour','Detailed line drawings or architectural sketches','Photographic landscapes or nature prints','Minimalist geometric shapes'],zh:['抽象表现主义——大胆的色彩飞溅','精细的线描画或建筑素描','摄影风景或自然版画','极简主义的几何图形']}},
+  {sec:'Colour',q:{en:'You\'re designing your perfect desk setup. What does it look like?',zh:'你在设计理想的书桌环境，它是什么样的？'},opts:{en:['Spotlessly clean — only the essentials visible','Organised chaos — lots going on but I know where everything is','Cosy and personal — plants, photos, trinkets','Sleek and tech-forward — dual screens, clean cables'],zh:['一尘不染——只有必要的物品','有序的混乱——东西很多但我知道在哪里','温馨而个性化——植物、照片、小摆件','简洁而科技感——双屏幕、整洁的线缆']}},
+  {sec:'Colour',q:{en:'Which of these patterns appeals to you most?',zh:'以下哪种图案最吸引你？'},opts:{en:['Flowing organic shapes like leaves or waves','Precise geometric grids and repeating lines','Random, irregular textures like stone or bark','Vintage floral or ornate decorative motifs'],zh:['流动的有机形态，如叶子或波浪','精确的几何网格和重复线条','随机不规则的纹理，如石头或树皮','复古花卉或华丽的装饰图案']}},
+  {sec:'Habits',q:{en:'On a free Saturday morning, you most naturally…',zh:'在一个自由的周六早晨，你最自然的状态是……'},opts:{en:['Sleep in and ease into the day slowly','Wake up early and go for a run or walk','Make a big breakfast and watch something','Dive straight into a project or creative thing'],zh:['睡懒觉，慢慢开始新的一天','早起去跑步或散步','做一顿丰盛的早餐，顺便看点什么','立刻投入某个项目或创意活动']}},
+  {sec:'Habits',q:{en:'How do you prefer to consume information?',zh:'你更喜欢用哪种方式获取信息？'},opts:{en:['Long-form books or articles — depth over speed','Podcasts or audio while doing something else','Short videos or visual explainers','Talking to people who know about it'],zh:['长篇书籍或文章——重视深度而非速度','边做其他事边听播客或音频','短视频或可视化解说','向了解该话题的人请教']}},
+  {sec:'Habits',q:{en:'When tidying your living space, you tend to…',zh:'整理居住空间时，你通常会……'},opts:{en:['Do a full deep-clean on a set schedule','Tidy reactively when it bothers you','Focus only on the visible surfaces','Delegate or avoid it as long as possible'],zh:['按固定时间表彻底大扫除','等到看不下去时才动手整理','只整理看得见的表面','尽量推迟或让别人做']}},
+  {sec:'Habits',q:{en:'Which best describes your relationship with your phone?',zh:'哪种描述最符合你与手机的关系？'},opts:{en:['I check it constantly — it\'s always in my hand','I use it deliberately but put it away when not needed','I frequently forget where I left it','I resent how much I rely on it but can\'t stop'],zh:['频繁查看——手机几乎不离手','有目的地使用，不需要时会放下','经常忘记把手机放在哪里','对依赖手机感到厌烦，但就是停不下来']}},
+  {sec:'Habits',q:{en:'How do you typically fall asleep?',zh:'你通常是怎样入睡的？'},opts:{en:['Out cold the moment my head hits the pillow','I read or listen to something to wind down','I lie awake thinking about the day — or tomorrow','I scroll my phone until I drift off'],zh:['头一碰枕头就睡着','看书或听点什么来放松','躺着回想今天或明天的事，久久难眠','刷手机刷到迷迷糊糊睡过去']}},
+  {sec:'Personality',q:{en:'A friend cancels your plans last minute. Your honest first reaction is…',zh:'朋友临时取消了约定，你内心真实的第一反应是……'},opts:{en:['Relief — secretly I wanted a quiet night in','Mild annoyance, then I quickly make new plans','Disappointment — I was really looking forward to it','Concern — I hope they\'re okay'],zh:['松了口气——其实我更想安静地待在家里','有点烦，但很快就重新安排计划','失望——我真的很期待这次约会','担心——希望他们没事']}},
+  {sec:'Personality',q:{en:'In a group project, you naturally gravitate toward…',zh:'在小组项目中，你最自然地会倾向于……'},opts:{en:['Leading and setting the direction','Doing the research and gathering information','The creative or design elements','Making sure everyone gets along and contributes'],zh:['主导并设定方向','做调研和收集信息','负责创意或设计部分','确保大家团结合作、各尽其责']}},
+  {sec:'Personality',q:{en:'You receive a compliment on your work. You feel…',zh:'有人称赞你的工作，你的感受是……'},opts:{en:['Pleased but slightly awkward — I deflect it','Genuinely proud and happy to hear it','Curious about what specifically they liked','Motivated to keep doing more of the same'],zh:['高兴但有些尴尬——我会把话题转开','真心感到自豪和开心','好奇他们具体喜欢哪里','受到激励，想继续做更多类似的事']}},
+  {sec:'Personality',q:{en:'When you make a mistake, your first instinct is to…',zh:'当你犯了错误，你的第一反应是……'},opts:{en:['Analyse what went wrong so it never happens again','Apologise and fix it as fast as possible','Move on quickly — dwelling on it doesn\'t help','Talk it through with someone I trust'],zh:['分析哪里出了问题，避免再次发生','道歉并尽快弥补','迅速翻篇——纠结没有意义','找信任的人谈谈，梳理一下']}},
+  {sec:'Personality',q:{en:'Your ideal social life looks like…',zh:'你理想的社交生活是……'},opts:{en:['A small tight-knit group I see regularly','A wide network of people I dip in and out of','One or two very close friendships — quality over quantity','Online community plus occasional meetups'],zh:['一个经常见面的小圈子','广泛的人脉，随时可以联系','一两段非常亲密的友谊——质量胜于数量','线上社群加上偶尔的线下见面']}},
+  {sec:'Scenario',q:{en:'You\'re given £1,000 to spend however you want. You…',zh:'如果有人给你1000元随意花，你会……'},opts:{en:['Put most of it in savings or invest it','Plan a trip or an experience','Buy something you\'ve wanted for a long time','Split it — save half, spend half on something fun'],zh:['大部分存起来或投资','计划一次旅行或体验','买一件心仪已久的东西','一半存起来，一半花在有趣的事上']}},
+  {sec:'Scenario',q:{en:'You\'re lost in an unfamiliar city without your phone. You…',zh:'你在陌生城市迷路了，还没有手机。你会……'},opts:{en:['Stay calm and ask the nearest person for help','Retrace your steps methodically until something is familiar','Find a café and wait — someone will help eventually','Enjoy the unplanned adventure and explore'],zh:['保持冷静，向最近的人求助','有条理地原路返回，直到找到熟悉的地方','找家咖啡馆坐下等，总会有人帮忙的','享受这次意外的冒险，随意探索']}},
+  {sec:'Scenario',q:{en:'You\'re at a buffet with every cuisine in the world. You…',zh:'你面前摆着来自全球各地的自助餐，你会……'},opts:{en:['Head straight for the comfort foods you know you love','Try something completely unfamiliar — that\'s the whole point','Survey every option before making one deliberate plate','Pile up a bit of everything and sample as you go'],zh:['直奔熟悉的家常菜','尝试完全陌生的东西——这才是重点','先把所有选择看一遍，再仔细挑选','每样都盛一点，边吃边尝试']}},
+  {sec:'Scenario',q:{en:'You have two job offers: one pays more but is less interesting; the other is your dream role but pays less. You…',zh:'你收到两份工作邀请：一份薪资高但没那么有趣，另一份是梦想工作但薪资低。你会……'},opts:{en:['Take the dream job — passion fuels everything','Take the higher-paying one and pursue interests outside work','Negotiate — try to get the best of both','Ask for more time — I need to think carefully'],zh:['选梦想工作——热情才是最大的驱动力','选高薪的，在工作之外追求兴趣','谈判——尝试两者兼得','要求更多时间——我需要仔细考虑']}},
+  {sec:'Scenario',q:{en:'You witness a stranger being rude to a shop worker. You…',zh:'你目睹一个陌生人对店员无礼，你会……'},opts:{en:['Step in and say something directly to the rude person','Check in quietly with the shop worker afterward','Say nothing but seethe about it for the rest of the day','Report it to the manager rather than intervene yourself'],zh:['直接介入，当面指出对方的无礼','事后悄悄去关心那位店员','什么也不说，但心里愤愤不平一整天','向店长反映，而不是自己介入']}},
+  {sec:'Senses',q:{en:'Which environment helps you think most clearly?',zh:'在哪种环境下你思维最清晰？'},opts:{en:['Total silence — any noise is distracting','Background noise like a café or ambient music','Outdoors — fresh air and movement help me focus','Doesn\'t matter — I can focus anywhere if I need to'],zh:['绝对安静——任何噪音都会分散注意力','背景噪音，如咖啡馆或环境音乐','户外——新鲜空气和走动有助于我集中注意力','无所谓——需要时我在哪里都能专注']}},
+  {sec:'Senses',q:{en:'Your ideal holiday climate is…',zh:'你理想的度假气候是……'},opts:{en:['Hot and sunny — beach, poolside, clear skies','Cool and crisp — mountains, forests, fresh air','Mild and overcast — city breaks, culture, history','Unpredictable — I love variety and weather surprises me'],zh:['炎热晴朗——海滩、泳池、蓝天','凉爽清新——山川、森林、清新空气','温和多云——城市度假、文化历史','变幻莫测——我喜欢多样性和天气带来的惊喜']}},
+  {sec:'Senses',q:{en:'Which of these sounds is most appealing?',zh:'以下哪种声音最令你心旷神怡？'},opts:{en:['Heavy rain against a window at night','A busy street market with voices and movement','Complete outdoor silence — wind, maybe birds','A crackling fire with low background music'],zh:['夜晚大雨敲打窗户的声音','热闹的街市，人声鼎沸','户外的寂静——风声，或许还有鸟鸣','噼啪的篝火配上轻柔的背景音乐']}},
+  {sec:'Senses',q:{en:'You\'re choosing a scent for your home. You pick…',zh:'你在为家选一种香味，你会选……'},opts:{en:['Fresh and clean — like linen or light citrus','Warm and woody — cedar, vanilla, amber','Earthy and green — eucalyptus, moss, herbs','Sweet and cosy — cinnamon, baked goods, florals'],zh:['清新洁净——如亚麻或淡淡柑橘','温暖木质——雪松、香草、琥珀','大地绿意——桉树、苔藓、草本','甜蜜温馨——肉桂、烘焙香、花香']}},
+  {sec:'Senses',q:{en:'Which texture do you find most satisfying?',zh:'你觉得哪种质感最令人满足？'},opts:{en:['Smooth and cold — polished stone or glass','Soft and plush — velvet, cashmere, thick wool','Rough and natural — unfinished wood, worn leather','Crisp and light — fresh cotton sheets'],zh:['光滑冰凉——抛光的石头或玻璃','柔软蓬松——天鹅绒、羊绒、厚羊毛','粗糙天然——原木、做旧皮革','爽脆轻盈——新鲜棉质床单']}},
+  {sec:'Imagination',q:{en:'If you could live in any fictional universe, you\'d choose…',zh:'如果你可以生活在任何虚构宇宙中，你会选……'},opts:{en:['A magical world with spells, creatures, and hidden realms','A far-future sci-fi world with advanced technology','A historical era — the past with all its character','A cosy slice-of-life world with no major conflict'],zh:['充满魔法、奇幻生物和隐秘领域的魔法世界','拥有先进技术的遥远未来科幻世界','某个历史时代——充满年代感的过去','没有大冲突的温馨日常世界']}},
+  {sec:'Imagination',q:{en:'Which quality do you most admire in other people?',zh:'你最欣赏别人身上的哪种品质？'},opts:{en:['Honesty — even when it\'s uncomfortable','Creativity — the ability to see things differently','Reliability — always doing what they say they will','Empathy — genuinely understanding others\' feelings'],zh:['诚实——即使让人不舒服也坦诚相待','创造力——能以不同的眼光看待事物','可靠——言出必行','共情——真正理解他人的感受']}},
+  {sec:'Imagination',q:{en:'If you could have one extraordinary ability, you\'d choose…',zh:'如果你可以拥有一种超凡的能力，你会选……'},opts:{en:['The ability to learn any skill instantly','To understand and speak every language','To see the future — just a few days ahead','To be invisible whenever I choose'],zh:['瞬间掌握任何技能的能力','听懂并流利说每一种语言','预见未来——哪怕只是未来几天','随时可以隐身']}},
+  {sec:'Imagination',q:{en:'Which statement resonates with you most strongly?',zh:'以下哪句话最能引起你的共鸣？'},opts:{en:['"I\'d rather try and fail than never try at all."','"Slow and steady — consistency beats intensity."','"I\'d rather do a few things exceptionally well."','"The journey matters more than the destination."'],zh:['"宁愿尝试后失败，也不愿从未尝试。"','"慢慢来——持续比冲劲更重要。"','"我宁愿把几件事做到极致。"','"过程比结果更重要。"']}},
+  {sec:'Imagination',q:{en:'At the end of a good day, what\'s most likely to have made it good?',zh:'一天结束，回顾美好的一天，最可能是什么让它如此美好？'},opts:{en:['I made real progress on something meaningful to me','I had a genuine, fun connection with someone','I discovered or learned something new','I had peace, quiet, and time to just be'],zh:['在某件对我有意义的事上取得了真正的进展','与某人有了真实而愉快的交流','发现或学到了新东西','享受了宁静，有时间做回自己']}},
+];
+
+const SECTIONS = ['Colour','Habits','Personality','Scenario','Senses','Imagination'];
+
+// ══════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════
+let pupils = [];
+let userAnswers = new Array(30).fill(null);
+let questionWeights = [];
+let currentLang = 'en';
+let revealed = false;
+let infPanelCollapsed = false;
+let nudgeSeen = false;
+
+// ══════════════════════════════════════════
+// COLLAPSE PANEL
+// ══════════════════════════════════════════
+function toggleInferencePanel() {
+  infPanelCollapsed = !infPanelCollapsed;
+  const panel = document.getElementById('inferencePanel');
+  const btn   = document.getElementById('panelToggleBtn');
+  const t     = ui[currentLang];
+  panel.classList.toggle('collapsed', infPanelCollapsed);
+  btn.textContent = infPanelCollapsed ? t.panelCollapsed : t.panelExpanded;
+  // Hide nudge if the user acts on it
+  if (infPanelCollapsed) dismissNudge();
+  // Rebuild the mini progress dots when collapsing
+  if (infPanelCollapsed) buildSummaryDots();
+}
+
+function buildSummaryDots() {
+  const el = document.getElementById('infSumDots');
+  if (!el) return;
+  el.innerHTML = '';
+  userAnswers.forEach(a => {
+    const d = document.createElement('span');
+    d.className = 'inf-summary-dot' + (a ? ' answered' : '');
+    el.appendChild(d);
+  });
+}
+
+// ══════════════════════════════════════════
+// AUTO-COLLAPSE NUDGE
+// ══════════════════════════════════════════
+function maybeShowNudge(answeredCount, gap) {
+  if (nudgeSeen || infPanelCollapsed) return;
+  if (answeredCount >= NUDGE_MIN_ANSWERED && gap >= NUDGE_MIN_GAP) {
+    nudgeSeen = true;
+    document.getElementById('collapseNudge').classList.add('visible');
+  }
+}
+
+function collapseAndDismissNudge() {
+  dismissNudge();
+  if (!infPanelCollapsed) toggleInferencePanel();
+}
+
+function dismissNudge() {
+  document.getElementById('collapseNudge').classList.remove('visible');
+}
+
+// ══════════════════════════════════════════
+// LOAD DATA
+// ══════════════════════════════════════════
+async function loadData() {
+  try {
+    const res  = await fetch(SHEET_ENDPOINT + '?action=getAll');
+    const json = await res.json();
+    if (json.status !== 'ok') throw new Error(json.message || 'Unknown error');
+    pupils = (json.pupils || []).map(p => ({
+      name: p.name,
+      answers: Array.from({length:30}, (_, i) => p.answers['q'+(i+1)] || null)
+    }));
+    if (pupils.length === 0) throw new Error('No pupil data found in the sheet yet.');
+    computeQuestionWeights();
+    showApp();
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+// ══════════════════════════════════════════
+// IDF-STYLE QUESTION WEIGHTS
+// ══════════════════════════════════════════
+function computeQuestionWeights() {
+  questionWeights = questions.map((_, qi) => {
+    const counts = {A:0,B:0,C:0,D:0};
+    pupils.forEach(p => { if (p.answers[qi]) counts[p.answers[qi]]++; });
+    const total = pupils.length;
+    let entropy = 0;
+    Object.values(counts).forEach(c => {
+      if (c > 0) { const p = c/total; entropy -= p * Math.log2(p); }
+    });
+    return entropy / 2;
+  });
+}
+
+// ══════════════════════════════════════════
+// CLASSIFIER
+// ══════════════════════════════════════════
+function classify() {
+  const answeredIndices = userAnswers.map((a,i) => a ? i : null).filter(i => i !== null);
+  if (answeredIndices.length === 0) return [];
+
+  const secMap = {};
+  questions.forEach((q, qi) => { if (!secMap[q.sec]) secMap[q.sec] = []; secMap[q.sec].push(qi); });
+  const letterIdx = {A:0,B:1,C:2,D:3};
+
+  const scores = pupils.map(pupil => {
+    // A: IDF-weighted exact match
+    let matchScore = 0, maxMatch = 0;
+    answeredIndices.forEach(qi => {
+      const w = questionWeights[qi]; maxMatch += w;
+      if (pupil.answers[qi] === userAnswers[qi]) matchScore += w;
+    });
+    const baseScore = maxMatch > 0 ? matchScore / maxMatch : 0;
+
+    // B: Per-section cosine similarity
+    const sectionScores = {};
+    SECTIONS.forEach(sec => {
+      const qis = (secMap[sec] || []).filter(qi => userAnswers[qi] !== null);
+      if (qis.length === 0) { sectionScores[sec] = 0; return; }
+      let dot=0, magU=0, magP=0;
+      qis.forEach(qi => {
+        const u = [0,0,0,0], p = [0,0,0,0];
+        if (userAnswers[qi]) u[letterIdx[userAnswers[qi]]] = 1;
+        if (pupil.answers[qi]) p[letterIdx[pupil.answers[qi]]] = 1;
+        for (let k=0;k<4;k++) { dot+=u[k]*p[k]; magU+=u[k]*u[k]; magP+=p[k]*p[k]; }
+      });
+      const denom = Math.sqrt(magU)*Math.sqrt(magP);
+      sectionScores[sec] = denom > 0 ? dot/denom : 0;
+    });
+
+    let secSum=0, secW=0;
+    SECTIONS.forEach(sec => {
+      const w = (secMap[sec]||[]).filter(qi => userAnswers[qi]!==null).length;
+      secSum += sectionScores[sec]*w; secW += w;
+    });
+    const sectionScore = secW > 0 ? secSum/secW : 0;
+    const combined = 0.6*baseScore + 0.4*sectionScore;
+    return { name:pupil.name, score:combined, sectionScores };
+  });
+
+  scores.sort((a,b) => b.score - a.score);
+  const exps = scores.map(s => Math.exp(s.score * 6));
+  const expSum = exps.reduce((a,b)=>a+b,0);
+  scores.forEach((s,i) => { s.prob = exps[i]/expSum; });
+  return scores;
+}
+
+// ══════════════════════════════════════════
+// UPDATE INFERENCE PANEL
+// ══════════════════════════════════════════
+function updateInference() {
+  const results      = classify();
+  const answeredCount = userAnswers.filter(a=>a!==null).length;
+  const t = ui[currentLang];
+
+  // Progress dots
+  document.querySelectorAll('.q-dot').forEach((dot,i) => {
+    dot.classList.toggle('answered', userAnswers[i] !== null);
+  });
+  document.getElementById('answeredNum').textContent = answeredCount;
+
+  if (results.length === 0) return;
+
+  const top    = results[0];
+  const topPct = Math.round(top.prob * 100);
+  const gap    = results.length > 1 ? top.prob - results[1].prob : top.prob;
+
+  // ── Compact summary (always kept in sync) ──
+  document.getElementById('infSumName').textContent     = top.name;
+  document.getElementById('infSumPct').textContent      = topPct + '%';
+  document.getElementById('infSumAnswered').textContent = answeredCount + ' / 30';
+  if (infPanelCollapsed) buildSummaryDots();
+
+  // ── Identity card ──
+  const idName = document.getElementById('idName');
+  const idPct  = document.getElementById('idPct');
+  const card   = document.getElementById('identityCard');
+  idName.textContent = top.name;
+  idPct.textContent  = topPct + '%';
+
+  const allConditionsMet = answeredCount >= REVEAL_MIN_ANSWERED
+    && top.prob >= REVEAL_MIN_CONFIDENCE
+    && gap >= REVEAL_MIN_GAP;
+
+  const progressAnswered = Math.min(answeredCount / REVEAL_MIN_ANSWERED, 1);
+  const progressConf     = Math.min(top.prob / REVEAL_MIN_CONFIDENCE, 1);
+  const progressGap      = Math.min(gap / REVEAL_MIN_GAP, 1);
+  const overallProgress  = (progressAnswered + progressConf + progressGap) / 3;
+
+  if (!revealed) {
+    const blurPx   = Math.max(0, 16 * (1 - overallProgress));
+    const opacityV = Math.min(1, 0.12 + 0.88 * overallProgress);
+    idName.style.filter  = `blur(${blurPx}px)`;
+    idName.style.opacity = opacityV;
+    if (allConditionsMet) {
+      revealed = true;
+      idName.style.filter  = 'blur(0px)';
+      idName.style.opacity = '1';
+      idName.classList.add('clear');
+      idPct.classList.add('locked');
+    }
+  }
+
+  // Confidence bar via dynamic style
+  const styleId = 'dynStyle';
+  let styleEl = document.getElementById(styleId);
+  if (!styleEl) { styleEl = document.createElement('style'); styleEl.id=styleId; document.head.appendChild(styleEl); }
+  styleEl.textContent = `#identityCard::after { transform: scaleX(${Math.min(top.prob,1)}); }`;
+
+  // Section breakdown: reveal after 5+ answers
+  const secBreakdown = document.getElementById('sectionBreakdown');
+  secBreakdown.classList.toggle('visible', answeredCount >= 5);
+  secBreakdown.innerHTML = '';
+  SECTIONS.forEach(sec => {
+    const pct   = Math.round((top.sectionScores[sec]||0)*100);
+    const label = t.sectionLabels[sec] || sec;
+    secBreakdown.innerHTML += `
+      <div class="sec-row">
+        <span class="sec-name">${label}</span>
+        <div class="sec-track"><div class="sec-fill" style="width:${pct}%"></div></div>
+        <span class="sec-pct">${pct}%</span>
+      </div>`;
+  });
+
+  // Top 8 probability bars
+  const probList = document.getElementById('probList');
+  probList.innerHTML = '';
+  results.slice(0,5).forEach((r,rank) => {
+    const pct    = Math.round(r.prob*100);
+    const cls    = rank===0?'top-1':rank===1?'top-2':'';
+    const dimmed = rank>2 && pct<4 ? ' dimmed' : '';
+    probList.innerHTML += `
+      <div class="prob-row ${cls}${dimmed}">
+        <span class="prob-name">${r.name}</span>
+        <div class="prob-track"><div class="prob-fill" style="width:${pct}%"></div></div>
+        <span class="prob-pct">${pct}%</span>
+      </div>`;
+  });
+
+  // Status hint
+  const hint = document.getElementById('statusHint');
+  if (revealed) {
+    if (!hint.classList.contains('confirmed')) {
+      hint.textContent = t.statusLocked;
+      hint.style.color = '';
+      hint.classList.add('confirmed');
+    }
+  } else if (answeredCount === 0) {
+    hint.textContent = t.statusStart; hint.style.color = '';
+  } else if (answeredCount < REVEAL_MIN_ANSWERED) {
+    hint.textContent = t.statusNeedMore.replace('{n}', REVEAL_MIN_ANSWERED - answeredCount); hint.style.color = '';
+  } else if (gap < REVEAL_MIN_GAP) {
+    hint.textContent = t.statusAmbiguous; hint.style.color = 'var(--gold)';
+  } else if (top.prob < REVEAL_MIN_CONFIDENCE) {
+    hint.textContent = t.statusClose; hint.style.color = 'var(--gold)';
+  }
+
+  // Maybe show the auto-collapse nudge
+  maybeShowNudge(answeredCount, gap);
+}
+
+// ══════════════════════════════════════════
+// BUILD QUESTIONS DOM
+// ══════════════════════════════════════════
+function buildQuestions(lang) {
+  const container = document.getElementById('questionsContainer');
+  container.innerHTML = '';
+
+  const dotsEl = document.getElementById('qProgress');
+  dotsEl.innerHTML = '';
+  questions.forEach((_,i) => {
+    const d = document.createElement('div');
+    d.className = 'q-dot' + (userAnswers[i] ? ' answered' : '');
+    dotsEl.appendChild(d);
+  });
+
+  let lastSec = '';
+  questions.forEach((q, qi) => {
+    if (q.sec !== lastSec) {
+      const div = document.createElement('div');
+      div.className = 'section-div';
+      div.innerHTML = `<span>${ui[lang].sectionLabels[q.sec]||q.sec}</span>`;
+      container.appendChild(div);
+      lastSec = q.sec;
+    }
+    const card = document.createElement('div');
+    card.className = 'question-card' + (userAnswers[qi] ? ' answered' : '');
+    card.style.animationDelay = `${0.025*(qi%10)}s`;
+
+    const opts = q.opts[lang];
+    const optHTML = opts.map((opt,j) => {
+      const letter  = ['A','B','C','D'][j];
+      const checked = userAnswers[qi]===letter ? 'checked' : '';
+      return `<div>
+        <input type="radio" class="opt-radio" name="q${qi}" id="q${qi}${letter}" value="${letter}" ${checked}>
+        <label class="opt-label" for="q${qi}${letter}">
+          <span class="opt-key">${letter}</span>
+          <span class="opt-text">${opt}</span>
+        </label>
+      </div>`;
+    }).join('');
+
+    card.innerHTML = `
+      <div class="q-meta">
+        <span class="q-num">Q${String(qi+1).padStart(2,'0')}</span>
+        <span class="q-cat">${ui[lang].sectionLabels[q.sec]||q.sec}</span>
+      </div>
+      <p class="q-text">${q.q[lang]}</p>
+      <div class="q-options">${optHTML}</div>`;
+
+    card.querySelectorAll('.opt-radio').forEach(radio => {
+      radio.addEventListener('change', () => {
+        userAnswers[qi] = radio.value;
+        card.classList.add('answered');
+        updateInference();
+      });
+    });
+    container.appendChild(card);
+  });
+}
+
+// ══════════════════════════════════════════
+// PALETTE
+// ══════════════════════════════════════════
+function setPalette(name) {
+  document.documentElement.setAttribute('data-theme', name);
+  document.querySelectorAll('.swatch').forEach(s => {
+    s.classList.toggle('active', s.dataset.p === name);
+  });
+  try { localStorage.setItem('classifierTheme', name); } catch(e) {}
+}
+
+// ══════════════════════════════════════════
+// LANGUAGE
+// ══════════════════════════════════════════
+function setLang(lang) {
+  currentLang = lang;
+  const t = ui[lang];
+  document.documentElement.lang = lang==='zh' ? 'zh-CN' : 'en';
+  document.body.className = lang==='zh' ? 'zh' : '';
+  document.getElementById('btnEN').classList.toggle('active', lang==='en');
+  document.getElementById('btnZH').classList.toggle('active', lang==='zh');
+  document.getElementById('loadingLabel').textContent  = t.loading;
+  document.getElementById('hTag').textContent          = t.hTag;
+  document.getElementById('hTitle').innerHTML          = t.hTitle;
+  document.getElementById('panelQLabel').textContent   = t.panelQ;
+  document.getElementById('panelInfLabel').childNodes[0].textContent = t.panelInf + ' ';
+  document.getElementById('idSublabel').textContent    = t.idSublabel;
+  document.getElementById('idPctLabel').textContent    = t.idPctLabel;
+  document.getElementById('answeredOf').textContent    = t.answeredOf;
+  document.getElementById('probLabel').textContent     = t.probLabel;
+  document.getElementById('btnRestart').textContent    = t.restart;
+  document.getElementById('pupilCountLabel').innerHTML = `<strong>${pupils.length}</strong> ${t.pupils}`;
+  document.getElementById('paletteLabel').textContent  = t.paletteLabel || 'Theme';
+  const nudgeSub = document.getElementById('nudgeText');
+  if (nudgeSub) nudgeSub.textContent = t.nudgeText;
+  document.getElementById('panelToggleBtn').textContent = infPanelCollapsed ? t.panelCollapsed : t.panelExpanded;
+  buildQuestions(lang);
+  updateInference();
+}
+
+// ══════════════════════════════════════════
+// RESTART
+// ══════════════════════════════════════════
+function restartGame() {
+  userAnswers    = new Array(30).fill(null);
+  revealed       = false;
+  nudgeSeen      = false;
+  infPanelCollapsed = false;
+
+  const idName = document.getElementById('idName');
+  idName.textContent = '—';
+  idName.style.filter  = 'blur(16px)';
+  idName.style.opacity = '0.15';
+  idName.style.color   = 'var(--text)';
+  idName.classList.remove('clear');
+
+  const idPct = document.getElementById('idPct');
+  idPct.textContent = '0%';
+  idPct.style.color = 'var(--gold)';
+  idPct.classList.remove('locked');
+
+  const styleEl = document.getElementById('dynStyle');
+  if (styleEl) styleEl.textContent = '#identityCard::after{transform:scaleX(0)}';
+
+  document.getElementById('sectionBreakdown').innerHTML = '';
+  document.getElementById('sectionBreakdown').classList.remove('visible');
+  document.getElementById('probList').innerHTML         = '';
+  document.getElementById('answeredNum').textContent    = '0';
+  document.getElementById('statusHint').textContent = ui[currentLang].statusStart;
+  document.getElementById('statusHint').style.color = '';
+  document.getElementById('statusHint').classList.remove('confirmed');
+  document.getElementById('infSumName').textContent     = '—';
+  document.getElementById('infSumPct').textContent      = '0%';
+  document.getElementById('infSumAnswered').textContent = '0 / 30';
+
+  // Reset panel to expanded
+  document.getElementById('inferencePanel').classList.remove('collapsed');
+  document.getElementById('panelToggleBtn').textContent = ui[currentLang].panelExpanded;
+  dismissNudge();
+
+  buildQuestions(currentLang);
+}
+
+// ══════════════════════════════════════════
+// SHOW / HIDE SCREENS
+// ══════════════════════════════════════════
+function showApp() {
+  document.getElementById('loadingScreen').style.display = 'none';
+  const app = document.getElementById('app');
+  app.style.display = 'flex';
+  setLang('en');
+}
+
+function showError(msg) {
+  document.getElementById('loadingScreen').style.display = 'none';
+  const err = document.getElementById('errorScreen');
+  err.style.display = 'flex';
+  document.getElementById('errorMsg').textContent  = msg || ui[currentLang].errorMsg;
+  document.getElementById('errorHint').textContent = ui[currentLang].errorHint;
+}
+
+// ══════════════════════════════════════════
+// INIT
+// ══════════════════════════════════════════
+try {
+  const saved = localStorage.getItem('classifierTheme');
+  if (saved) setPalette(saved);
+} catch(e) {}
+
+loadData();
+</script>
+</body>
+</html>
